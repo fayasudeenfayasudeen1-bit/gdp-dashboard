@@ -3,7 +3,7 @@ import unittest
 
 import pandas as pd
 
-from streamlit_app import calculate_growth, prepare_gdp_data
+from gdp_utils import calculate_growth, prepare_gdp_data
 
 
 class GDPDashboardTests(unittest.TestCase):
