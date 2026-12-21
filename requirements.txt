@@ -1,2 +1,2 @@
-streamlit
-pandas
+pandas>=2.2,<4
+streamlit>=1.40,<2
