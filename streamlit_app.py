@@ -4,41 +4,9 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from gdp_utils import calculate_growth, prepare_gdp_data
+
 DATA_FILE = Path(__file__).resolve().parent / "data" / "gdp_data.csv"
-START_YEAR = 1960
-END_YEAR = 2022
-
-
-def prepare_gdp_data(raw: pd.DataFrame) -> pd.DataFrame:
-    """Convert the World Bank wide-format file into country/year/GDP rows."""
-    required = {"Country Code"}
-    missing = required - set(raw.columns)
-    if missing:
-        raise ValueError(f"Dataset is missing required columns: {sorted(missing)}")
-
-    year_columns = [
-        str(year) for year in range(START_YEAR, END_YEAR + 1)
-        if str(year) in raw.columns
-    ]
-    if not year_columns:
-        raise ValueError("No GDP year columns (1960–2022) were found.")
-
-    id_columns = ["Country Code"]
-    if "Country Name" in raw.columns:
-        id_columns.insert(0, "Country Name")
-
-    result = raw.melt(
-        id_vars=id_columns,
-        value_vars=year_columns,
-        var_name="Year",
-        value_name="GDP",
-    )
-    result["Year"] = pd.to_numeric(result["Year"], errors="coerce").astype("Int64")
-    result["GDP"] = pd.to_numeric(result["GDP"], errors="coerce")
-    result["Country Code"] = result["Country Code"].astype(str).str.strip()
-    result = result.dropna(subset=["Year", "Country Code"])
-    result = result[result["Country Code"] != ""]
-    return result.sort_values(["Country Code", "Year"]).reset_index(drop=True)
 
 
 @st.cache_data(show_spinner="Loading GDP dataset...")
@@ -50,13 +18,6 @@ def load_gdp_data(path: str = str(DATA_FILE)) -> pd.DataFrame:
             f"GDP dataset not found at {file_path}. Ensure data/gdp_data.csv is present."
         )
     return prepare_gdp_data(pd.read_csv(file_path))
-
-
-def calculate_growth(first_value, last_value):
-    """Return percentage growth, or None when a meaningful comparison is unavailable."""
-    if pd.isna(first_value) or pd.isna(last_value) or first_value <= 0:
-        return None
-    return (last_value / first_value - 1) * 100
 
 
 st.set_page_config(page_title="Global GDP Explorer", page_icon="🌍", layout="wide")
@@ -93,8 +54,11 @@ else:
         value=(min_year, max_year),
     )
 
+country_columns = ["Country Code"]
+if "Country Name" in gdp_df.columns:
+    country_columns.insert(0, "Country Name")
 country_labels = (
-    gdp_df[["Country Code"] + (["Country Name"] if "Country Name" in gdp_df else [])]
+    gdp_df[country_columns]
     .drop_duplicates()
     .sort_values("Country Code")
 )
@@ -137,20 +101,24 @@ else:
     summary = []
     for code in selected_codes:
         country_rows = gdp_df[gdp_df["Country Code"] == code].sort_values("Year")
-        first_rows = country_rows[
+        period_rows = country_rows[
             (country_rows["Year"] >= selected_years[0])
             & (country_rows["Year"] <= selected_years[1])
         ].dropna(subset=["GDP"])
-        if first_rows.empty:
-            summary.append({"Country": code, "Latest year": "N/A", "GDP (US$)": "N/A", "Growth": "N/A"})
+        if period_rows.empty:
+            summary.append({
+                "Country": code,
+                "Latest year": "N/A",
+                "GDP (US$)": "N/A",
+                "Growth across selected period": "N/A",
+            })
             continue
-        first_value = first_rows.iloc[0]["GDP"]
-        last_value = first_rows.iloc[-1]["GDP"]
+        first_value = period_rows.iloc[0]["GDP"]
+        last_value = period_rows.iloc[-1]["GDP"]
         growth = calculate_growth(first_value, last_value)
-        latest_year = int(first_rows.iloc[-1]["Year"])
         summary.append({
             "Country": code,
-            "Latest year": latest_year,
+            "Latest year": int(period_rows.iloc[-1]["Year"]),
             "GDP (US$)": f"${last_value:,.0f}",
             "Growth across selected period": f"{growth:,.1f}%" if growth is not None else "N/A",
         })
